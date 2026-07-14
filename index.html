@@ -50,6 +50,7 @@
   </div>
   <div class="hud-col">
     <button class="hud-btn" id="pauseBtn">⏸ Pause</button>
+    <button class="hud-btn" id="musicBtn">🎵 Music</button>
   </div>
 </div>
 
@@ -172,6 +173,57 @@ function playMilestoneSound(){
   if(milestoneSounds.length) playBuffer(milestoneSounds[Math.floor(Math.random()*milestoneSounds.length)].buffer);
 }
 
+/* ---------- CHIPTUNE MUSIC (original 8-bit arcade loop, Am–F–C–G) ---------- */
+const MUSIC={on:true, step:0, nextT:0};
+// MIDI note numbers, 8th-note grid, 4 bars (null = rest)
+const MEL =[69,72,76,72, 69,72,76,79,  77,76,74,76, 77,72,69,72,
+            76,79,76,72, 67,72,76,79,  74,71,67,71, 74,71,72,74];
+const BASS=[45,57,45,57, 45,57,45,57,  41,53,41,53, 41,53,41,53,
+            48,60,48,60, 48,60,48,60,  43,55,43,55, 43,55,43,55];
+function midiF(n){ return 440*Math.pow(2,(n-69)/12); }
+function chipNote(freq,t,dur,type,gain){
+  const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(gain,t);
+  g.gain.setValueAtTime(gain,t+dur*0.7);
+  g.gain.linearRampToValueAtTime(0.001,t+dur);
+  o.connect(g).connect(audioCtx.destination);
+  o.start(t); o.stop(t+dur+0.02);
+}
+let hatBuf=null;
+function chipHat(t){
+  if(!hatBuf){
+    hatBuf=audioCtx.createBuffer(1,audioCtx.sampleRate*0.04,audioCtx.sampleRate);
+    const d=hatBuf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
+  }
+  const n=audioCtx.createBufferSource(); n.buffer=hatBuf;
+  const g=audioCtx.createGain(); g.gain.setValueAtTime(0.022,t);
+  const f=audioCtx.createBiquadFilter(); f.type='highpass'; f.frequency.value=6000;
+  n.connect(f).connect(g).connect(audioCtx.destination); n.start(t);
+}
+function musicTick(){
+  if(!audioCtx||!MUSIC.on||!running) return;
+  const bonus = mode==='bouquet';
+  const spb = 60/(bonus?152:138)/2;             // 8th-note length
+  const tr  = bonus?2:0;                         // bonus: up 2 semitones
+  if(MUSIC.nextT < audioCtx.currentTime) MUSIC.nextT = audioCtx.currentTime+0.05;
+  while(MUSIC.nextT < audioCtx.currentTime+0.15){
+    const i=MUSIC.step%32;
+    const m=MEL[i];  if(m) chipNote(midiF(m+tr+(bonus?12:0)), MUSIC.nextT, spb*0.9, 'square',   0.045);
+    const b=BASS[i]; if(b) chipNote(midiF(b+tr),              MUSIC.nextT, spb*0.9, 'triangle', 0.085);
+    if(i%2===1) chipHat(MUSIC.nextT);
+    if(bonus && i%4===2) chipNote(midiF(m?m+tr+7:76), MUSIC.nextT, spb*0.45, 'square', 0.02); // sparkle layer
+    MUSIC.step++; MUSIC.nextT+=spb;
+  }
+}
+setInterval(musicTick,30);
+document.getElementById('musicBtn').onclick=()=>{
+  MUSIC.on=!MUSIC.on;
+  document.getElementById('musicBtn').textContent = MUSIC.on?'🎵 Music':'🔇 Muted';
+  if(MUSIC.on && audioCtx) MUSIC.nextT=audioCtx.currentTime+0.05;
+};
+
 /* ---------- GAME STATE ---------- */
 const MAX_LIVES=5, MILESTONE_EVERY=20, BONUS_MS=15000, BOUQUET_POINTS=5;
 const BONUS_LEVELS=[50,200,500,1000,2000];   // then doubles: 4000, 8000...
@@ -274,6 +326,7 @@ function resumeGame(){
   if(!started||over||running) return;
   document.getElementById('pauseOverlay').classList.remove('open');
   lastT=performance.now();
+  if(audioCtx) MUSIC.nextT=audioCtx.currentTime+0.05;
   if(mode==='bouquet') bonusEnd=performance.now()+bonusRemain;
   else nextSpawn=Math.max(nextSpawn, performance.now()+400);
   running=true;
@@ -772,6 +825,7 @@ document.getElementById('startBtn').onclick=()=>{
   started=true;
   lastT=performance.now();
   nextSpawn=performance.now()+600;
+  MUSIC.nextT=audioCtx.currentTime+0.1;
   running=true;
 };
 </script>
